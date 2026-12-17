@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "backbone-signature-kernel"
+version = "0.1.0"
+description = "Signature kernels and Lie group solvers for protein backbones"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Barbora Barancikova" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "pysiglib>=2.3,<3",
+    "biotite>=1.0,<2",
+]
+
+[project.optional-dependencies]
+solvers = ["torch>=2.0"]
+paper = ["matplotlib", "pandas", "scipy", "torch>=2.0"]
+test = ["pytest", "torch>=2.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+backbone_signature_kernel = ["paper.json"]
