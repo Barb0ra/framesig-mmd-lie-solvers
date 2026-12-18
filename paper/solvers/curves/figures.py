@@ -214,6 +214,10 @@ def main():
         if not (results / name).exists():
             raise SystemExit(f"{results / name} not found: run score.py first")
     curves, cells = pd.read_csv(results / "curves.csv"), pd.read_csv(results / "cells.csv")
+    missing = [f"{m}:{f}" for m, f in CELLS if cells[(cells["model"] == m) & (cells["field"] == f)].empty]
+    if missing:
+        raise SystemExit(f"cells.csv has no row for {', '.join(missing)}: the figures need all {len(CELLS)} cells, so "
+                         "run score.py for all of them (score.py --cells overwrites the files of an earlier run)")
     out.mkdir(parents=True, exist_ok=True)
     grid(curves, cells, "paired_mmd2", "MMD$^2$", out / "solver_mmd_paired.png")
     for field, name in (("trained", "solver_mmd.png"), ("annealed", "solver_mmd_annealed.png")):

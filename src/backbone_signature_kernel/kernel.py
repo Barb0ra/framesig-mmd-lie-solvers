@@ -202,6 +202,15 @@ def gram(
     return out
 
 
+def _check_self(d, name=""):
+    """Raise if a self-kernel is not finite and positive, as the normalised kernel is then NaN or meaningless."""
+    bad = np.flatnonzero(~(np.isfinite(d) & (np.asarray(d) > 0)))
+    if len(bad):
+        raise ValueError(f"the self-kernel of path {bad[:5].tolist()}{' of ' + name if name else ''} is not finite and "
+                         "positive: the PDE has not converged (several chains read as one path, a jump between "
+                         "residues or a very long chain); for a file with several chains, read one with chain=")
+
+
 def normalised_gram(
     x: list[np.ndarray],
     y: list[np.ndarray] | None = None,
@@ -211,15 +220,20 @@ def normalised_gram(
 ) -> np.ndarray:
     """(len x, len y) cosine-normalised kernels k(x, y) / sqrt(k(x, x) k(y, y)), (len x, len x) if y is None.
 
-    Self-kernels not given are the diagonal of the gram matrix (y None) or computed by `kernel_pairs`.
+    Self-kernels not given are the diagonal of the gram matrix (y None) or computed by `kernel_pairs`. A self-kernel that
+    is not finite and positive raises a ValueError naming the paths, as a path that long or with a jump that large
+    (for instance several chains read as one path) has not converged.
     """
     k = gram(x, y, **kernel)
     if y is None:
         d = np.diag(k).copy() if self_x is None else self_x
+        _check_self(d)
         return k / np.sqrt(np.outer(d, d))
     pairs = {key: value for key, value in kernel.items() if key not in ("bin", "chunk", "factors_x", "factors_y")}
     dx = kernel_pairs(x, x, **pairs) if self_x is None else self_x
     dy = kernel_pairs(y, y, **pairs) if self_y is None else self_y
+    _check_self(dx, "x")
+    _check_self(dy, "y")
     return k / np.sqrt(np.outer(dx, dy))
 
 

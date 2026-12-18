@@ -6,6 +6,8 @@ axis in the plane of N, CA, C.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 from .se3 import make_transform
@@ -75,11 +77,12 @@ def atoms_from_file(path, chain: str | None = None, centre: bool = False) -> tup
     structure = read_structure(path)
     if chain is not None:
         structure = structure[structure.chain_id == chain]
-    atoms, mask, standard = [], [], []
+    atoms, mask, standard, protein_chains = [], [], [], 0
     for name in dict.fromkeys(structure.chain_id):
         part = structure[structure.chain_id == name]
         starts = residue_starts(part)
         positions, present = np.zeros((len(starts) - 1, 3, 3)), np.zeros((len(starts) - 1, 3), dtype=bool)
+        first = len(standard)
         for row, (start, stop) in enumerate(zip(starts[:-1], starts[1:])):
             residue = part[start:stop]
             standard.append(residue.res_name[0] in STANDARD)
@@ -88,6 +91,7 @@ def atoms_from_file(path, chain: str | None = None, centre: bool = False) -> tup
                 if len(candidates):
                     best = candidates[np.argmax(residue.occupancy[candidates])]  # argmax keeps the first on ties
                     positions[row, column], present[row, column] = residue.coord[best], True
+        protein_chains += any(standard[first:])
         if centre:
             positions = positions - np.sum(positions[:, 1], axis=0) / (np.sum(present[:, 1]) + 1e-5)
         atoms.append(positions * present[..., None])
@@ -95,6 +99,10 @@ def atoms_from_file(path, chain: str | None = None, centre: bool = False) -> tup
     standard = np.flatnonzero(standard)
     if not len(standard):
         raise ValueError(f"no standard amino acid in {path}")
+    if protein_chains > 1:
+        warnings.warn(f"{path} has {protein_chains} protein chains, read as one path with a jump between chains, for "
+                      "which the kernel can be NaN or zero: pass chain='A' (a chain id) to read a single chain",
+                      stacklevel=2)
     span = slice(standard[0], standard[-1] + 1)
     return np.concatenate(atoms)[span].astype(np.float32), np.concatenate(mask)[span]
 

@@ -31,7 +31,7 @@ print(mmd2(K[:n, :n], K[n:, n:], K[:n, n:]))
 print(permutation_test(K, np.arange(n), np.arange(n, 2 * n)))   # p-value, sets of equal size
 ```
 
-`mmd2` is the unbiased estimate of the squared MMD. `permutation_test` gives the p-value of a test of whether the two sets were drawn from the same distribution. On a GPU `normalised_gram` is much faster than on a CPU.
+All chains of a file are read as one path, so for a PDB entry with several chains pass the chain you want, `frames_from_file(f, chain="A")`; otherwise the jump between the chains can make the kernel NaN or zero (`normalised_gram` then raises an error). `mmd2` is the unbiased estimate of the squared MMD. `permutation_test` gives the p-value of a test of whether the two sets were drawn from the same distribution. On a GPU `normalised_gram` is much faster than on a CPU.
 
 ### Hyperparameters and data scaling
 
@@ -51,6 +51,8 @@ The kernel also contains several other hyperparameter choices which we only tune
 
 - `path_length`, roughly 5 to 25 (13). Acts like the bandwidth of the kernel. A short path gives a smooth kernel that sees broad features of a backbone, so it detects shifts in the composition of a set (helix share, compactness) better. A long path gives a sharper kernel that only counts backbones as similar when they are nearly identical, so it detects repeated proteins better. It also makes the PDE harder to solve, so a longer path may need a higher `dyadic_order`.
 - `eps`, 1e-4 to 1e-2 (1e-3). Sets how much the kernel notices unrealistic bond lengths and angles. A larger value makes it more blind to them (at `1e-2` they are detected much less often), a smaller one catches them. You might lower it if you want the kernel to be even more sensitive to small defects in bond lengths and angles.
+
+`path_length` and `eps` enter the calibration, so change them through `fit(calibration, KernelConfig(path_length=20))` as above.
 
 If your chains are much longer or shorter than 100 residues, start by checking, for a few values of `path_length`, that the metric still responds to the perturbations you care about (see `paper/kernel_evaluation/perturbations.py`). If the chain lengths in your sets vary a lot, `length_exponent` (0.5 in the paper) controls how much longer the path of a long chain is than that of a short one. We only tested it on chains of 80 to 120 residues, where it made little difference.
 

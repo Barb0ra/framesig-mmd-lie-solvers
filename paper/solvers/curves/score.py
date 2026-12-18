@@ -268,7 +268,7 @@ def main():
     parser.add_argument("--data", help="data folder (default: $BACKBONE_DATA)")
     parser.add_argument("--device", choices=("cpu", "cuda"), default=default_device(),
                         help="(default: cuda if pysiglib is built with CUDA)")
-    parser.add_argument("--cells", nargs="+", help="<model>:<field> ..., only these fields")
+    parser.add_argument("--cells", nargs="+", help="<model>:<field> ..., only these cells (figures.py needs all of them)")
     args = parser.parse_args()
     # the samples of a solver with too few steps overflow; they are counted below
     warnings.filterwarnings("ignore", message="sig_kernel produced NaN or Inf")
