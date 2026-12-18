@@ -4,6 +4,12 @@ Welcome to the joint codebase for [FrameSig-MMD: an SE(3) signature kernel distr
 
 FrameSig-MMD sees a backbone as a path in $\mathrm{SE}(3)$ made of the relative motions between consecutive residues, and compares two sets of backbones by the maximum mean discrepancy (MMD) of a signature kernel for such paths. The solvers sample pretrained flow matching models of protein backbones with higher-order Lie group integrators.
 
+<p align="center">
+  <img src="media/backbone_path.gif" alt="A residue frame moving along a protein backbone from one residue to the next" width="720">
+</p>
+
+*An example input path to FrameSig-MMD. The rotations and translations of the green triangle follow the exponential interpolation (a screw motion) between the consecutive residue triangles (N, CA, C) of a backbone. Shown on residues 10–59 of PDB entry 8KC0 (helices red, strand blue, loops grey).*
+
 ```
 pip install .                # FrameSig-MMD: numpy, pysiglib, biotite
 pip install ".[solvers]"     # + torch, for the solvers
