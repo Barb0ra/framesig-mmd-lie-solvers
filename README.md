@@ -58,7 +58,7 @@ If your chains are much longer or shorter than 100 residues, start by checking, 
 
 We recommend keeping the remaining hyperparameters the same.
 
-The kernel is computed by solving a PDE on a grid that is refined `dyadic_order` times (2 in the paper). If `K` has non-finite values, or the MMD² changes noticeably when the order is raised, the solution has not converged and the order should be increased. This is needed for backbones with large jumps between residues, such as missing residues or samples of a solver with too few steps, for longer chains, and after raising `path_length` or lowering `eps`.
+The kernel is computed by solving a PDE on a grid that is refined `dyadic_order` times (2 in the paper, 3 for its chains with missing residues). If the MMD² changes noticeably when the order is raised, the solution has not converged and the order should be increased. This is needed for backbones with large jumps between residues, such as missing residues or samples of a solver with too few steps, and after raising `path_length` or lowering `eps`.
 
 ```python
 K = normalised_gram(x + y, **(paper() | {"dyadic_order": 3}))

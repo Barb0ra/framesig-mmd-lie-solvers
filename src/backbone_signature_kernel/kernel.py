@@ -23,7 +23,9 @@ def contacts(x: np.ndarray) -> np.ndarray:
     d = np.linalg.norm(t[..., :, None, :] - t[..., None, :, :], axis=-1)
     index = np.arange(t.shape[-2])
     # 1 / (1 + exp((d - 10) / 0.5)), written without overflow
-    return np.where(np.abs(index[:, None] - index[None]) >= 3, 0.5 * (1 - np.tanh(d - 10)), 0.0).sum(-1)
+    return np.where(
+        np.abs(index[:, None] - index[None]) >= 3, 0.5 * (1 - np.tanh(d - 10)), 0.0
+    ).sum(-1)
 
 
 def contact_channel(x: np.ndarray, centre: float) -> np.ndarray:
@@ -65,7 +67,9 @@ def path(
 
 def _builder(validate, options):
     """Function (frames, name) -> path with the given options, checking the frames if `validate`."""
-    return lambda z, name: path(check_se3n(z, name) if validate else np.asarray(z, dtype=float), *options)
+    return lambda z, name: path(
+        check_se3n(z, name) if validate else np.asarray(z, dtype=float), *options
+    )
 
 
 def _torch(device):
@@ -74,8 +78,10 @@ def _torch(device):
 
     device = default_device() if device is None else device
     if device == "cuda" and not getattr(pysiglib, "BUILT_WITH_CUDA", False):
-        raise RuntimeError("pysiglib has no CUDA support; use device='cpu', or install it with "
-                           "pip install 'pysiglib[cuda]>=4.2,<5' (Linux x86-64 and Windows)")
+        raise RuntimeError(
+            "pysiglib has no CUDA support; use device='cpu', or install it with "
+            "pip install 'pysiglib[cuda]>=4.2,<5' (Linux x86-64 and Windows)"
+        )
     if device == "cuda":
         import torch
 
@@ -88,7 +94,11 @@ def default_device():
     import pysiglib
     import torch
 
-    return "cuda" if getattr(pysiglib, "BUILT_WITH_CUDA", False) and torch.cuda.is_available() else "cpu"
+    return (
+        "cuda"
+        if getattr(pysiglib, "BUILT_WITH_CUDA", False) and torch.cuda.is_available()
+        else "cpu"
+    )
 
 
 def kernel_pairs(
@@ -108,12 +118,18 @@ def kernel_pairs(
 ) -> np.ndarray:
     """(B,) kernels k(x_i, y_i) of two length-B lists of frames; `factors`, (B,) or (2, B), multiply the paths."""
     if len(x) != len(y):
-        raise ValueError(f"x and y must be lists of the same length, got {len(x)} and {len(y)}")
+        raise ValueError(
+            f"x and y must be lists of the same length, got {len(x)} and {len(y)}"
+        )
     import pysiglib
 
     torch = _torch(device)
-    build = _builder(validate, (mean, scaling, time_step, length_exponent, radial, radial_centre))
-    paths = [(build(a, f"x[{i}]"), build(b, f"y[{i}]")) for i, (a, b) in enumerate(zip(x, y))]
+    build = _builder(
+        validate, (mean, scaling, time_step, length_exponent, radial, radial_centre)
+    )
+    paths = [
+        (build(a, f"x[{i}]"), build(b, f"y[{i}]")) for i, (a, b) in enumerate(zip(x, y))
+    ]
     if factors is not None:
         factors = np.broadcast_to(np.asarray(factors, dtype=float), (2, len(paths)))
         paths = [(f * a, g * b) for (a, b), f, g in zip(paths, *factors)]
@@ -123,15 +139,21 @@ def kernel_pairs(
 
     kernels = np.empty(len(paths))
     for indices in groups.values():
-        batch = [np.ascontiguousarray([paths[i][side] for i in indices]) for side in (0, 1)]
+        batch = [
+            np.ascontiguousarray([paths[i][side] for i in indices]) for side in (0, 1)
+        ]
         if torch is not None:
             batch = [torch.as_tensor(z, device="cuda") for z in batch]
         values = pysiglib.sig_kernel(batch[0], batch[1], dyadic_order=dyadic_order)
-        kernels[indices] = np.ravel(values.cpu().numpy() if torch is not None else values)
+        kernels[indices] = np.ravel(
+            values.cpu().numpy() if torch is not None else values
+        )
     return kernels
 
 
-def _padded_groups(paths: list[np.ndarray], bin: int) -> list[tuple[np.ndarray, np.ndarray]]:
+def _padded_groups(
+    paths: list[np.ndarray], bin: int
+) -> list[tuple[np.ndarray, np.ndarray]]:
     """(indices, (n, L, d) paths) per group of ceil(length / `bin`), each padded with its last point to length L."""
     groups: dict[int, list[int]] = {}
     for i, p in enumerate(paths):
@@ -140,7 +162,12 @@ def _padded_groups(paths: list[np.ndarray], bin: int) -> list[tuple[np.ndarray, 
     for key in sorted(groups):
         indices = np.array(groups[key])
         length = max(len(paths[i]) for i in indices)
-        padded = [np.concatenate([paths[i], np.repeat(paths[i][-1:], length - len(paths[i]), axis=0)]) for i in indices]
+        padded = [
+            np.concatenate(
+                [paths[i], np.repeat(paths[i][-1:], length - len(paths[i]), axis=0)]
+            )
+            for i in indices
+        ]
         out.append((indices, np.ascontiguousarray(padded)))
     return out
 
@@ -171,14 +198,30 @@ def gram(
     import pysiglib
 
     torch = _torch(device)
-    build = _builder(validate, (mean, scaling, time_step, length_exponent, radial, radial_centre))
-    multiply = lambda paths, factors: paths if factors is None else [f * p for p, f in zip(paths, factors, strict=True)]
+    build = _builder(
+        validate, (mean, scaling, time_step, length_exponent, radial, radial_centre)
+    )
+    multiply = lambda paths, factors: (
+        paths
+        if factors is None
+        else [f * p for p, f in zip(paths, factors, strict=True)]
+    )
     symmetric = y is None
-    groups_x = _padded_groups(multiply([build(z, f"x[{i}]") for i, z in enumerate(x)], factors_x), bin)
-    groups_y = groups_x if symmetric else _padded_groups(
-        multiply([build(z, f"y[{i}]") for i, z in enumerate(y)], factors_y), bin)
+    groups_x = _padded_groups(
+        multiply([build(z, f"x[{i}]") for i, z in enumerate(x)], factors_x), bin
+    )
+    groups_y = (
+        groups_x
+        if symmetric
+        else _padded_groups(
+            multiply([build(z, f"y[{i}]") for i, z in enumerate(y)], factors_y), bin
+        )
+    )
     if torch is not None:
-        to_device = lambda groups: [(indices, torch.as_tensor(paths, device="cuda")) for indices, paths in groups]
+        to_device = lambda groups: [
+            (indices, torch.as_tensor(paths, device="cuda"))
+            for indices, paths in groups
+        ]
         groups_x = to_device(groups_x)
         groups_y = groups_x if symmetric else to_device(groups_y)
 
@@ -187,15 +230,28 @@ def gram(
         for h, (indices_b, paths_b) in enumerate(groups_y):
             if symmetric and h < g:
                 continue
-            a, b = np.meshgrid(np.arange(len(indices_a)), np.arange(len(indices_b)), indexing="ij")
-            a, b = (a[a <= b], b[a <= b]) if symmetric and g == h else (a.ravel(), b.ravel())
+            a, b = np.meshgrid(
+                np.arange(len(indices_a)), np.arange(len(indices_b)), indexing="ij"
+            )
+            a, b = (
+                (a[a <= b], b[a <= b])
+                if symmetric and g == h
+                else (a.ravel(), b.ravel())
+            )
             for start in range(0, len(a), chunk):
-                i, j = a[start:start + chunk], b[start:start + chunk]
+                i, j = a[start : start + chunk], b[start : start + chunk]
                 if torch is not None:
-                    i, j = torch.as_tensor(i, device="cuda"), torch.as_tensor(j, device="cuda")
-                values = pysiglib.sig_kernel(paths_a[i], paths_b[j], dyadic_order=dyadic_order)
+                    i, j = torch.as_tensor(i, device="cuda"), torch.as_tensor(
+                        j, device="cuda"
+                    )
+                values = pysiglib.sig_kernel(
+                    paths_a[i], paths_b[j], dyadic_order=dyadic_order
+                )
                 values = np.ravel(values.cpu().numpy() if torch is not None else values)
-                i, j = indices_a[a[start:start + chunk]], indices_b[b[start:start + chunk]]
+                i, j = (
+                    indices_a[a[start : start + chunk]],
+                    indices_b[b[start : start + chunk]],
+                )
                 out[i, j] = values
                 if symmetric:
                     out[j, i] = values
@@ -206,9 +262,11 @@ def _check_self(d, name=""):
     """Raise if a self-kernel is not finite and positive, as the normalised kernel is then NaN or meaningless."""
     bad = np.flatnonzero(~(np.isfinite(d) & (np.asarray(d) > 0)))
     if len(bad):
-        raise ValueError(f"the self-kernel of path {bad[:5].tolist()}{' of ' + name if name else ''} is not finite and "
-                         "positive: the PDE has not converged (several chains read as one path, a jump between "
-                         "residues or a very long chain); for a file with several chains, read one with chain=")
+        raise ValueError(
+            f"the self-kernel of path {bad[:5].tolist()}{' of ' + name if name else ''} is not finite and "
+            "positive: the PDE has not converged (several chains read as one path, a jump between "
+            "residues or a very long chain); for a file with several chains, read one with chain="
+        )
 
 
 def normalised_gram(
@@ -228,13 +286,18 @@ def normalised_gram(
     if y is None:
         d = np.diag(k).copy() if self_x is None else self_x
         _check_self(d)
-        return k / np.sqrt(np.outer(d, d))
-    pairs = {key: value for key, value in kernel.items() if key not in ("bin", "chunk", "factors_x", "factors_y")}
+        root = np.sqrt(d)
+        return k / root[:, None] / root[None, :]
+    pairs = {
+        key: value
+        for key, value in kernel.items()
+        if key not in ("bin", "chunk", "factors_x", "factors_y")
+    }
     dx = kernel_pairs(x, x, **pairs) if self_x is None else self_x
     dy = kernel_pairs(y, y, **pairs) if self_y is None else self_y
     _check_self(dx, "x")
     _check_self(dy, "y")
-    return k / np.sqrt(np.outer(dx, dy))
+    return k / np.sqrt(dx)[:, None] / np.sqrt(dy)[None, :]
 
 
 def mmd2(kxx: np.ndarray, kyy: np.ndarray, kxy: np.ndarray) -> float:
@@ -242,8 +305,11 @@ def mmd2(kxx: np.ndarray, kyy: np.ndarray, kxy: np.ndarray) -> float:
     n, m = len(kxx), len(kyy)
     if n < 2 or m < 2:
         raise ValueError("need at least two samples per distribution")
-    return float((kxx.sum() - np.trace(kxx)) / (n * (n - 1)) + (kyy.sum() - np.trace(kyy)) / (m * (m - 1))
-                 - 2.0 * kxy.mean())
+    return float(
+        (kxx.sum() - np.trace(kxx)) / (n * (n - 1))
+        + (kyy.sum() - np.trace(kyy)) / (m * (m - 1))
+        - 2.0 * kxy.mean()
+    )
 
 
 def _signs(n, permutations, rng):
@@ -254,7 +320,11 @@ def _signs(n, permutations, rng):
 
 
 def permutation_test(
-    K: np.ndarray, x: np.ndarray, y: np.ndarray, permutations: int | np.ndarray = 1000, rng=None
+    K: np.ndarray,
+    x: np.ndarray,
+    y: np.ndarray,
+    permutations: int | np.ndarray = 1000,
+    rng=None,
 ) -> float:
     """Permutation p-value of MMD² of the (M, M) kernel matrix K between index sets x and y, both (n,).
 
@@ -267,7 +337,11 @@ def permutation_test(
     restricted = K[np.ix_(pooled, pooled)].astype(float)
     np.fill_diagonal(restricted, 0)
     S = np.vstack([np.repeat([1.0, -1.0], n), _signs(n, permutations, rng)])
-    total, quadratic = restricted.sum(), ((S @ restricted) * S).sum(1)  # s^T K s for every labelling
-    statistic = (total + quadratic) / (2 * n * (n - 1)) - (total - quadratic) / (2 * n**2)
+    total, quadratic = restricted.sum(), ((S @ restricted) * S).sum(
+        1
+    )  # s^T K s for every labelling
+    statistic = (total + quadratic) / (2 * n * (n - 1)) - (total - quadratic) / (
+        2 * n**2
+    )
     observed, null = statistic[0], statistic[1:]
     return (1 + np.count_nonzero(null >= observed)) / (1 + len(null))
