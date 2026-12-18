@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 import twosample as T
-from fetch import data_folder, load
+from fetch import data_folder, load, require
 from kernels import ABLATION, PAPER, missing_name
 from perturbations import EDITS
 
@@ -247,8 +247,8 @@ def main():
     args = parser.parse_args()
     folder = data_folder(args.data)
     grams_folder, out = args.grams or folder / "grams", folder / "results" / "kernel_evaluation"
-    chains = Chains(folder / "evaluation.npz")
-    grams = Grams(grams_folder / PAPER.name, chains.size, missing=grams_folder / missing_name(PAPER))
+    chains = Chains(require(folder / "evaluation.npz", "fetch.py"))
+    grams = Grams(require(grams_folder / PAPER.name, "kernels.py"), chains.size, missing=grams_folder / missing_name(PAPER))
     x, y = T.pairs(T.N_TEST, chains.size, "test")
     chosen = selections(chains, x)
     bases = baselines(grams)

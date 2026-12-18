@@ -14,7 +14,7 @@ from pathlib import Path
 
 from backbone_signature_kernel.config import PAPER
 
-from fetch import data_folder
+from fetch import data_folder, require
 
 COLUMNS = [("inner product whitening", PAPER), ("inner product standardised", replace(PAPER, scaling="coordinate")),
            ("inner product unscaled", replace(PAPER, scaling="identity")),
@@ -49,7 +49,7 @@ def folders(parser):
 
 def read(folder, name):
     """Rows of the csv file `name` in `folder`."""
-    with open(Path(folder) / name) as f:
+    with open(require(Path(folder) / name, "results.py (without --no-ablation)")) as f:
         return list(csv.DictReader(f))
 
 

@@ -36,6 +36,9 @@ def main():
     args = parser.parse_args()
     data = data_folder(args.data)
     results = data / "results" / "model_evaluation"
+    for name in ("mmd_whitening.csv", "mmd_to_trained.csv"):
+        if not (results / name).exists():
+            raise SystemExit(f"{results / name} not found: run mmd.py first")
     t = pd.read_csv(results / "mmd_whitening.csv")
     lo, hi = t["null_5"].iloc[0], t["null_95"].iloc[0]
     print(f"null range of MMD² (5th to 95th percentile), for the text: {lo:.4f} to {hi:.4f}")

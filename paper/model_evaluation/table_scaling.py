@@ -24,6 +24,9 @@ def main():
     args = parser.parse_args()
     data = data_folder(args.data)
     results = data / "results" / "model_evaluation"
+    for s in SCALINGS:
+        if not (results / f"mmd_{s}.csv").exists():
+            raise SystemExit(f"{results / f'mmd_{s}.csv'} not found: run mmd.py --scaling {' '.join(SCALINGS)} first")
     t = {s: pd.read_csv(results / f"mmd_{s}.csv") for s in SCALINGS}
     for s, name in SCALINGS.items():
         print(f"null range of MMD² (5th to 95th percentile), {name}: "

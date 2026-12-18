@@ -69,16 +69,26 @@ def _builder(validate, options):
 
 
 def _torch(device):
-    """torch for device 'cuda', None for 'cpu'."""
+    """torch for device 'cuda', None for 'cpu'; `device` None is `default_device()`."""
     import pysiglib
 
+    device = default_device() if device is None else device
     if device == "cuda" and not getattr(pysiglib, "BUILT_WITH_CUDA", False):
-        raise RuntimeError("pysiglib was built without CUDA; use device='cpu'")
+        raise RuntimeError("pysiglib has no CUDA support; use device='cpu', or install it with "
+                           "pip install 'pysiglib[cuda]>=4.2,<5' (Linux x86-64 and Windows)")
     if device == "cuda":
         import torch
 
         return torch
     return None
+
+
+def default_device():
+    """'cuda' if pysiglib is built with CUDA and torch sees a GPU, 'cpu' otherwise."""
+    import pysiglib
+    import torch
+
+    return "cuda" if getattr(pysiglib, "BUILT_WITH_CUDA", False) and torch.cuda.is_available() else "cpu"
 
 
 def kernel_pairs(
@@ -94,7 +104,7 @@ def kernel_pairs(
     factors: np.ndarray | None = None,
     dyadic_order: int = 2,
     validate: bool = True,
-    device: str = "cpu",
+    device: str | None = None,
 ) -> np.ndarray:
     """(B,) kernels k(x_i, y_i) of two length-B lists of frames; `factors`, (B,) or (2, B), multiply the paths."""
     if len(x) != len(y):
@@ -116,7 +126,7 @@ def kernel_pairs(
         batch = [np.ascontiguousarray([paths[i][side] for i in indices]) for side in (0, 1)]
         if torch is not None:
             batch = [torch.as_tensor(z, device="cuda") for z in batch]
-        values = pysiglib.sig_kernel(batch[0], batch[1], dyadic_order)
+        values = pysiglib.sig_kernel(batch[0], batch[1], dyadic_order=dyadic_order)
         kernels[indices] = np.ravel(values.cpu().numpy() if torch is not None else values)
     return kernels
 
@@ -151,7 +161,7 @@ def gram(
     validate: bool = True,
     bin: int = 50,
     chunk: int = 16000,
-    device: str = "cpu",
+    device: str | None = None,
 ) -> np.ndarray:
     """(len x, len y) kernels between two lists of frames of any lengths, (len x, len x) if y is None.
 
@@ -183,7 +193,7 @@ def gram(
                 i, j = a[start:start + chunk], b[start:start + chunk]
                 if torch is not None:
                     i, j = torch.as_tensor(i, device="cuda"), torch.as_tensor(j, device="cuda")
-                values = pysiglib.sig_kernel(paths_a[i], paths_b[j], dyadic_order)
+                values = pysiglib.sig_kernel(paths_a[i], paths_b[j], dyadic_order=dyadic_order)
                 values = np.ravel(values.cpu().numpy() if torch is not None else values)
                 i, j = indices_a[a[start:start + chunk]], indices_b[b[start:start + chunk]]
                 out[i, j] = values

@@ -1,6 +1,6 @@
 """Scores the sets of the solver comparison (jobs.py) into curves.csv and cells.csv, the tables figures.py reads.
 
-    python paper/solvers/curves/score.py [--data DIR] [--device cuda] [--cells ff2:trained ...]
+    python paper/solvers/curves/score.py [--data DIR] [--device cpu|cuda] [--cells ff2:trained ...]
 
 The sets are read from DIR/solvers (DIR defaults to $BACKBONE_DATA), in the layout jobs.py writes, and the tables are
 written to DIR/results/solvers.
@@ -13,12 +13,13 @@ two; a sample that fails at order 4 too, or whose self-kernel is not finite, mak
 import argparse
 import os
 import re
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from backbone_signature_kernel import config, frames_from_rotations, gram, kernel_pairs
+from backbone_signature_kernel import config, default_device, frames_from_rotations, gram, kernel_pairs
 
 METHODS = ("euler", "heun", "rk4", "ab2", "ab3", "expheun", "etdrk4")
 CELLS = tuple((m, "trained") for m in ("ff2", "ff1_ot", "ff1_base", "frameflow", "qflow")) + tuple(
@@ -118,6 +119,16 @@ def overflowing(dx, dy):
         return np.isinf(np.outer(np.where(valid(dx), dx, 1.0), np.where(valid(dy), dy, 1.0)))
 
 
+def load_full(path, draws=N):
+    """The set of a file, which must hold at least `draws` draws (the sets jobs.py writes are full size)."""
+    if not Path(path).exists():
+        raise SystemExit(f"{path} not found: run the commands of jobs.py first")
+    d = load(path)
+    if len(d["seeds"]) < draws:
+        raise SystemExit(f"{path} has {len(d['seeds'])} draws, the scores need {draws}: run jobs.py's commands as printed")
+    return d
+
+
 def load(path):
     """A set file's arrays with its `frames` and `path`."""
     d = dict(np.load(path, allow_pickle=True))
@@ -215,10 +226,10 @@ def block_value(kernel, a, sa, b, sb):
 def score_cell(kernel, sets, model, field):
     """(rows of curves.csv, row of cells.csv) of one field."""
     cell = Path(sets) / "fidelity" / model / f"{field}_fresh" / f"L{LENGTH}"
-    ref = load(cell / "reference_e400.npz")
+    ref = load_full(cell / "reference_e400.npz", 2 * N)
     folder = Path(sets) / "null_blocks" / model / f"{field}_fresh"
     files = [f for f in folder.glob("euler_e400_s*.npz") if re.fullmatch(r"euler_e400_s\d+-\d+\.npz", f.name)]
-    others = [load(f) for f in sorted(files, key=lambda f: int(f.stem.split("_s")[1].split("-")[0]))]
+    others = [load_full(f) for f in sorted(files, key=lambda f: int(f.stem.split("_s")[1].split("-")[0]))]
     blocks = [(ref, slice(N * k, N * (k + 1))) for k in range(1, len(ref["seeds"]) // N)] + [(b, slice(0, N))
                                                                                              for b in others]
     if field == "annealed":  # Ca against RKMK-4 at 1080 NFE on all 256 draws, and AB2 at 1080 NFE against it
@@ -237,7 +248,7 @@ def score_cell(kernel, sets, model, field):
             path = Path(sets) / "samplers" / model / f"{field}_fresh" / f"L{LENGTH}" / f"{method}_e{budget}.npz"
             if not path.exists():
                 continue
-            d = load(path)
+            d = load_full(path)
             row = {"model": model, "field": field, "method": method, "budget": budget,
                    "nfe": int(d["evaluations"]) - 1, **same_draws(kernel, d, ref)}
             if field == "annealed":
@@ -255,9 +266,12 @@ def score_cell(kernel, sets, model, field):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", help="data folder (default: $BACKBONE_DATA)")
-    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--device", choices=("cpu", "cuda"), default=default_device(),
+                        help="(default: cuda if pysiglib is built with CUDA)")
     parser.add_argument("--cells", nargs="+", help="<model>:<field> ..., only these fields")
     args = parser.parse_args()
+    # the samples of a solver with too few steps overflow; they are counted below
+    warnings.filterwarnings("ignore", message="sig_kernel produced NaN or Inf")
     data = args.data or os.environ.get("BACKBONE_DATA")
     if not data:
         raise SystemExit("give the data folder with --data or the environment variable BACKBONE_DATA")

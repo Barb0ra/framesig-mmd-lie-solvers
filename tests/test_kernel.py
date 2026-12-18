@@ -66,3 +66,26 @@ def test_mmd2_and_permutation_test():
     assert np.isclose(value, within - 2 * K[np.ix_(x, y)].mean())
     assert kernel.permutation_test(K, x, y, 200, np.random.default_rng(0)) == 1 / 201
     assert kernel.permutation_test(K, x[::2].tolist() + y[::2].tolist(), x[1::2].tolist() + y[1::2].tolist()) > 0.05
+
+
+def test_default_device_agrees_with_cpu():
+    rng = np.random.default_rng(3)
+    x = [backbone.frames(chain(rng, n)) for n in (30, 37, 45)]
+    assert kernel.default_device() in ("cpu", "cuda")
+    k = config.paper()
+    assert np.allclose(kernel.normalised_gram(x, **k), kernel.normalised_gram(x, **k, device="cpu"), atol=1e-9)
+
+
+def test_residues_do_not_depend_on_the_biotite_version(tmp_path):
+    """A point mutation (SER and GLY at residue 2) is one residue; biotite before 1.3 split it into two."""
+    lines, serial = [], 1
+    for number, names in enumerate([("ALA",), ("SER", "GLY"), ("THR",)], start=1):
+        for altloc, name in zip("AB" if len(names) > 1 else " ", names):
+            for atom, x in (("N", 0.0), ("CA", 1.46), ("C", 2.5)):
+                lines.append(f"ATOM  {serial:5d} {atom:<4s}{altloc}{name:>3s} A{number:4d}    {x + 3.8 * number:8.3f}{0.5 * number:8.3f}{0.0:8.3f}"
+                             f"  0.50 20.00           {atom[0]}")
+                serial += 1
+    path = tmp_path / "mutant.pdb"
+    path.write_text("\n".join(lines) + "\nEND\n")
+    atoms, mask = backbone.atoms_from_file(path)
+    assert len(atoms) == 3 and mask.all()

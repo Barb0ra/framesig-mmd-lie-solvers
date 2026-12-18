@@ -11,6 +11,8 @@ columns of the list.
 import argparse
 import csv
 import os
+import shutil
+import time
 import urllib.request
 from pathlib import Path
 
@@ -30,18 +32,43 @@ def data_folder(argument=None):
     return Path(folder)
 
 
+def atomically(save, path, *args, **kwargs):
+    """`save(file, ...)`, np.save or np.savez, into `path` through a temporary file that is renamed when complete, so
+    an interrupted run leaves no truncated file for a later run to skip."""
+    part = Path(path).with_name(Path(path).name + ".part")
+    with open(part, "wb") as f:
+        save(f, *args, **kwargs)
+    part.replace(path)
+
+
+def require(path, command):
+    """`path`, which `command` (an earlier step) writes; the script stops with that hint if it is missing."""
+    if not Path(path).exists():
+        raise SystemExit(f"{path} not found: run {command} first")
+    return Path(path)
+
+
 def read_list(name):
     """Rows of a chain list of paper/data as dicts."""
     with open(LISTS / f"{name}_chains.csv") as f:
         return list(csv.DictReader(f))
 
 
-def download(pdb_name, folder):
-    """Path of the gzipped mmCIF file of an entry in `folder`, downloaded if missing."""
+def download(pdb_name, folder, attempts=3):
+    """Path of the gzipped mmCIF file of an entry in `folder`, downloaded if missing (a failed attempt is retried)."""
     path = Path(folder) / f"{pdb_name}.cif.gz"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(URL.format(pdb_name.upper()), path.with_suffix(".part"))
+        for attempt in range(attempts):
+            try:
+                with urllib.request.urlopen(URL.format(pdb_name.upper()), timeout=60) as response:
+                    with open(path.with_suffix(".part"), "wb") as f:
+                        shutil.copyfileobj(response, f)
+                break
+            except OSError as error:  # URLError, HTTPError and timeouts
+                if attempt == attempts - 1:
+                    raise SystemExit(f"could not download {pdb_name} from {URL.format(pdb_name.upper())}: {error}")
+                time.sleep(2 ** attempt)
         path.with_suffix(".part").rename(path)
     return path
 
@@ -55,7 +82,7 @@ def save(path, rows, frames):
     columns = {key: np.array([r[key] for r in rows]) for key in rows[0]}
     if "pool_index" in columns:
         columns["pool_index"] = columns["pool_index"].astype(int)
-    np.savez(path, frames=np.concatenate(frames), lengths=np.array([len(f) for f in frames]), **columns)
+    atomically(np.savez, path, frames=np.concatenate(frames), lengths=np.array([len(f) for f in frames]), **columns)
 
 
 def load(path):

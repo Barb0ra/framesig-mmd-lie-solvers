@@ -24,7 +24,7 @@ LABEL = {"euler": "Lie–Euler", "heun": "RKMK-2", "rk4": "RKMK-4", "ab2": "AB2"
          "expheun": "exponential RKMK-2", "etdrk4": "exponential RKMK-4"}
 FIT = (400, 8000)  # NFE: the range shown and fitted
 MIN_GAP = 0.075  # axes fraction between two slope labels
-STYLE = {"font.family": "serif", "font.serif": ["Latin Modern Roman"], "mathtext.fontset": "cm", "font.size": 8,
+STYLE = {"font.family": "serif", "font.serif": ["Latin Modern Roman", "DejaVu Serif"], "mathtext.fontset": "cm", "font.size": 8,
          "axes.labelsize": 8, "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7, "axes.linewidth": 0.6,
          "xtick.major.width": 0.6, "ytick.major.width": 0.6, "xtick.major.size": 2.5, "ytick.major.size": 2.5,
          "axes.spines.top": False, "axes.spines.right": False, "pdf.fonttype": 42}
@@ -32,8 +32,9 @@ WIDTH = 3.9  # inches
 FULL_WIDTH = 6.27  # inches, the text width of the preprint
 
 
-def spread(y, gap):
-    """Positions close to `y` (axes fraction) with at least `gap` between neighbours, the block centred on `y`."""
+def spread(y, gap, lo=0.04, hi=0.96):
+    """Positions close to `y` (axes fraction) with at least `gap` between neighbours, the block centred on `y` and
+    kept between `lo` and `hi`."""
     y = np.asarray(y, float)
     order = np.argsort(y)
     out = y[order].copy()
@@ -45,7 +46,7 @@ def spread(y, gap):
         out[i] = max(out[i], out[i - 1] + gap)
     res = np.empty_like(out)
     res[order] = out
-    return res
+    return res + max(0.0, lo - res.min()) - max(0.0, res.max() - hi)
 
 
 FIELDS = (("trained", "Trained test field"), ("annealed", "Annealed test field"))
@@ -70,7 +71,7 @@ def figure(table, out):
                 slopes.append(np.polyfit(np.log(g.evaluations), np.log(g[col]), 1)[0])
                 ends.append(g[col].iloc[-1])
             ax.set(xscale="log", yscale="log", xlim=(FIT[0] / 1.15, FIT[1] * 3.4), ylabel=ylabel, xlabel="NFE")
-            ax.set_xticks([400, 1000, 2000, 4000, 8000], ["400", "1000", "2000", "4000", "8000"], rotation=45)
+            ax.set_xticks([400, 1000, 4000, 8000], ["400", "1000", "4000", "8000"], rotation=45)
             ax.minorticks_off()
             lo, hi = ax.get_ylim()
             frac = (np.log(ends) - np.log(lo)) / (np.log(hi) - np.log(lo))
@@ -103,8 +104,11 @@ def main():
     args = parser.parse_args()
     data = data_folder(args.data)
     out = args.out or data / "figures"
+    orders = data / "results" / "solvers" / "orders.csv"
+    if not orders.exists():
+        raise SystemExit(f"{orders} not found: run orders.py --annealed first")
     out.mkdir(parents=True, exist_ok=True)
-    figure(pd.read_csv(data / "results" / "solvers" / "orders.csv"), out / "solver_orders.png")
+    figure(pd.read_csv(orders), out / "solver_orders.png")
     print("wrote", out / "solver_orders.png")
 
 

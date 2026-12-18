@@ -212,6 +212,11 @@ def main():
     parser.add_argument("--scaling", nargs="+", choices=SCALINGS, default=["whitening"])
     args = parser.parse_args()
     data = data_folder(args.data)
+    for path, command in ((data / "evaluation.npz", "paper/kernel_evaluation/fetch.py"),
+                          (data / "calibration.npz", "paper/kernel_evaluation/fetch.py"),
+                          (data / "samples", "the commands of paper/solvers/curves/jobs.py --part models")):
+        if not path.exists():
+            raise SystemExit(f"{path} not found: run {command} first")
     reference, calibration = reference_frames(data / "evaluation.npz"), reference_frames(data / "calibration.npz")
     results = data / "results" / "model_evaluation"
     for scaling in args.scaling:

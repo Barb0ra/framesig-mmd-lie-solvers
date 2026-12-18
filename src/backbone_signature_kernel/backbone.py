@@ -56,6 +56,14 @@ def read_structure(path):
     return pdb.PDBFile.read(text).get_structure(**options)
 
 
+def residue_starts(chain) -> np.ndarray:
+    """Indices where the residues of a one-chain AtomArray start, and its length: a new residue begins when the residue
+    number or insertion code changes. Not the name: the alternative residues of a point mutation (microheterogeneity)
+    share one number, and biotite before 1.3 split them into two residues, which changed the length of such chains."""
+    change = (chain.res_id[1:] != chain.res_id[:-1]) | (chain.ins_code[1:] != chain.ins_code[:-1])
+    return np.concatenate(([0], np.flatnonzero(change) + 1, [len(chain)]))
+
+
 def atoms_from_file(path, chain: str | None = None, centre: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """(N, 3, 3) float32 N, CA, C positions and their (N, 3) mask from a PDB or mmCIF file, possibly gzipped.
 
@@ -64,15 +72,13 @@ def atoms_from_file(path, chain: str | None = None, centre: bool = False) -> tup
     highest occupancy, the first on ties. With `centre`, each chain is moved by minus the mean CA position of its
     residues, as in the preprocessing of FrameDiff, which the paper's PDB chains went through.
     """
-    import biotite.structure as struc
-
     structure = read_structure(path)
     if chain is not None:
         structure = structure[structure.chain_id == chain]
     atoms, mask, standard = [], [], []
     for name in dict.fromkeys(structure.chain_id):
         part = structure[structure.chain_id == name]
-        starts = struc.get_residue_starts(part, add_exclusive_stop=True)
+        starts = residue_starts(part)
         positions, present = np.zeros((len(starts) - 1, 3, 3)), np.zeros((len(starts) - 1, 3), dtype=bool)
         for row, (start, stop) in enumerate(zip(starts[:-1], starts[1:])):
             residue = part[start:stop]

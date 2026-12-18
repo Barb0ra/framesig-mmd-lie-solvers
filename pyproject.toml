@@ -12,7 +12,9 @@ authors = [{ name = "Barbora Barancikova" }]
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
-    "pysiglib>=2.3,<3",
+    # CUDA wheels exist for Linux x86-64 and Windows; elsewhere pysiglib runs on the CPU
+    "pysiglib[cuda]>=4.2,<5; (sys_platform == 'linux' and platform_machine == 'x86_64') or sys_platform == 'win32'",
+    "pysiglib>=4.2,<5; (sys_platform != 'linux' or platform_machine != 'x86_64') and sys_platform != 'win32'",
     "biotite>=1.0,<2",
 ]
 

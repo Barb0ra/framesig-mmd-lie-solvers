@@ -14,7 +14,7 @@ import numpy as np
 
 from backbone_signature_kernel import backbone, se3
 
-from fetch import data_folder, load
+from fetch import atomically, data_folder, load, require
 
 EDITS = {"broken": [1, 2, 4], "peptide_bond": [0.01, 0.02, 0.03, 0.04, 0.05, 0.1, 0.2, 0.5],
          "peptide_angles": [0.25, 0.5, 0.75, 1, 1.5, 2.5, 5, 10, 20],
@@ -89,11 +89,12 @@ def _one(job):
 
 def save(path, frames):
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, frames=np.concatenate(frames), lengths=np.array([len(f) for f in frames]))
+    atomically(np.savez, path, frames=np.concatenate(frames), lengths=np.array([len(f) for f in frames]))
 
 
-def build(folder, wanted, jobs=16):
-    chains = load(folder / "evaluation.npz")
+def build(folder, wanted, jobs=None):
+    """Builds the pools in `wanted` with `jobs` worker processes (default: one a core)."""
+    chains = load(require(folder / "evaluation.npz", "fetch.py"))
     index = chains["pool_index"]
     with Pool(jobs) as workers:
         for tag in wanted:

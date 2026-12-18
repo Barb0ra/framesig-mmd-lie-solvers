@@ -3,7 +3,9 @@
 
 The state is (R, T) with R (..., N, 3, 3) rotations and T (..., N, 3). A field is `f(R, T, s) -> (omega, v)` with
 omega the body-frame angular velocity, dR/ds = R hat(omega), and v = dT/ds. Translations are not
-re-centred, so they stay mean-free only if v is.
+re-centred, so they stay mean-free only if v is. The state is held in float64 and returned in float64; the field is
+called with the dtype of the initial state (a float32 network takes a float32 initial state) and its outputs are cast
+to float64.
 """
 
 import math
@@ -87,15 +89,29 @@ def step(field, R, T, s, h, method):
     return R @ so3_exp(w), T + v, len(ks)
 
 
+def _in(field, dtype):
+    """`field` called with states of `dtype`, the dtype of the initial state, its outputs cast to float64."""
+    if dtype == torch.float64:
+        return field
+    return lambda R, T, s: tuple(x.double() for x in field(R.to(dtype), T.to(dtype), s))
+
+
+def _check_steps(steps):
+    if steps < 1:
+        raise ValueError(f"steps must be at least 1, got {steps}; steps_for gives 0 if the budget fits no step")
+
+
 def integrate(field, R, T, s0, s1, steps, method, record=None):
     """(R, T) at s1 after `steps` equal steps of an RKMK or multistep `method` from s0, and the field calls made;
     `record(R, T, s)` is called after every step if given."""
+    _check_steps(steps)
     if method in MULTISTEP:
         return integrate_multistep(field, R, T, s0, s1, steps, method, record)
+    call = _in(field, R.dtype)
     R, T = R.double(), T.double()
     h, calls = (s1 - s0) / steps, 0
     for i in range(steps):
-        R, T, n = step(field, R, T, s0 + i * h, h, method)
+        R, T, n = step(call, R, T, s0 + i * h, h, method)
         calls += n
         if record is not None:
             record(R, T, s0 + (i + 1) * h)
@@ -118,14 +134,18 @@ def calls(method, steps):
 
 
 def steps_for(method, budget):
-    """The largest number of steps of `method` within `budget` field calls."""
+    """The largest number of steps of `method` within `budget` field calls, 0 if not even one step fits."""
     per = _per_step(method)
-    return budget // per if per else budget - (method == "ab3")
+    return budget // per if per else max(0, budget - (method == "ab3"))
 
 
 def _note_angle(field, angle):
-    """Keeps the largest chart angle seen as `field.max_stage_angle`."""
-    field.max_stage_angle = max(getattr(field, "max_stage_angle", 0.0), angle)
+    """Keeps the largest chart angle seen (a tensor) as `field.max_stage_angle`, unless the callable, such as a bound
+    method, takes no attributes."""
+    try:
+        field.max_stage_angle = max(getattr(field, "max_stage_angle", 0.0), float(angle.detach()))
+    except AttributeError:
+        pass
 
 
 def _branch(u, guess):
@@ -145,17 +165,19 @@ def integrate_multistep(field, R, T, s0, s1, steps, method, record=None):
     ab3 takes u_{n-j} as the logs of R_n^T R_{n-j}, continued past a half turn
     to the vectors nearest -a and -(a + b) + a x b / 2, with a and b the last two step vectors.
     """
+    _check_steps(steps)
     order = MULTISTEP[method]
+    call = _in(field, R.dtype)
     R, T = R.double(), T.double()
     h, history, n_calls = (s1 - s0) / steps, [], 0  # history: (R, T, omega, v) of past points, newest first
     ws = []  # the last two step vectors, newest first
     for i in range(steps):
         s = s0 + i * h
-        omega, v = field(R, T, s)
+        omega, v = call(R, T, s)
         n_calls += 1
         history = [(R, T, omega, v)] + history[:order - 1]
         if order == 3 and i == 0:
-            o2, v2 = field(R @ so3_exp(h * omega), T + h * v, s + h)
+            o2, v2 = call(R @ so3_exp(h * omega), T + h * v, s + h)
             n_calls += 1
             w = h * (omega + o2) / 2
             R, T = R @ so3_exp(w), T + h * (v + v2) / 2
@@ -166,7 +188,7 @@ def integrate_multistep(field, R, T, s0, s1, steps, method, record=None):
                 us[1] = _branch(us[1], -ws[0])
                 if len(history) > 2:
                     us[2] = _branch(us[2], -(ws[0] + ws[1]) + torch.cross(ws[0], ws[1], dim=-1) / 2)
-                _note_angle(field, float(max(torch.linalg.norm(u, dim=-1).max() for u in us)))
+                _note_angle(field, max(torch.linalg.norm(u, dim=-1).max() for u in us))
             for j, (b, (Rj, Tj, oj, vj)) in enumerate(zip(ADAMS_BASHFORTH[len(history)], history)):
                 w = w + h * b * (oj if order == 2 else dexpinv(us[j], oj, order))
                 dv = dv + h * b * vj
@@ -234,15 +256,19 @@ def _extrapolated_offset(y, H):
 
 def integrate_extrapolated(field, R, T, s0, s1, steps, method, rate=None, record=None):
     """`integrate` for an exponential method on a field of the flow-matching form; `rate` None for the trained
-    rotation clock 1 / (1 - s), a number for the annealed constant rate."""
+    rotation clock 1 / (1 - s), a number for the annealed constant rate. These methods run forward, s0 < s1 < 1."""
+    _check_steps(steps)
+    if not s0 < s1 < 1:
+        raise ValueError(f"the exponential methods need s0 < s1 < 1, got s0 = {s0} and s1 = {s1}")
+    call = _in(field, R.dtype)
     R, T = R.double(), T.double()
     h, n_calls = (s1 - s0) / steps, steps
     clock_T = lambda s: -math.log1p(-s)
     clock_R = clock_T if rate is None else (lambda s: rate * s)
 
     def offsets(zeta, tau, s):
-        _note_angle(field, float(torch.linalg.norm(zeta, dim=-1).max()))
-        omega, v = field(R @ so3_exp(zeta), T + tau, s)
+        _note_angle(field, torch.linalg.norm(zeta, dim=-1).max())
+        omega, v = call(R @ so3_exp(zeta), T + tau, s)
         return zeta + _dexpinv_full(zeta, omega * (1 - s if rate is None else 1 / rate)), tau + (1 - s) * v
     for i in range(steps):
         s = s0 + i * h
@@ -254,14 +280,14 @@ def integrate_extrapolated(field, R, T, s0, s1, steps, method, rate=None, record
             continue
         if method != "expheun":
             raise KeyError(method)
-        omega, v = field(R, T, s)
+        omega, v = call(R, T, s)
         R_hat = R @ so3_exp(omega * (1 - s if rate is None else 1 / rate))
         T_hat = T + (1 - s) * v
         H_R, H_T = clock_R(s + h) - clock_R(s), clock_T(s + h) - clock_T(s)
         # the prediction at the end of the frozen step, then a step toward the prediction linear in the clock
         R1 = R @ so3_exp(-math.expm1(-H_R) * so3_log(R.transpose(-1, -2) @ R_hat))
         T1 = T - math.expm1(-H_T) * (T_hat - T)
-        o1, v1 = field(R1, T1, s + h)
+        o1, v1 = call(R1, T1, s + h)
         n_calls += 1
         R_hat1 = R1 @ so3_exp(o1 * (1 - s - h if rate is None else 1 / rate))
         R_d = R_hat @ so3_exp(_extrapolated_offset(so3_log(R_hat.transpose(-1, -2) @ R_hat1), H_R))

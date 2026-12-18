@@ -20,7 +20,7 @@ import numpy as np
 
 from backbone_signature_kernel import config, kernel
 
-from fetch import data_folder, load
+from fetch import atomically, data_folder, load, require
 from perturbations import COPIES, tags
 
 PAPER = config.PAPER
@@ -92,45 +92,35 @@ def own(frames, kw, tensor_c):
 
 def run(folder, grams, name, kw, tensor_c, wanted, copies):
     """Stores the blocks of P, of every pool in `wanted` and of the table of noised copies with `copies` copies."""
+    p = load(require(folder / "evaluation.npz", "fetch.py"))["frames"]
     out = grams / name
     out.mkdir(parents=True, exist_ok=True)
     side = "factors" if tensor_c is not None else "self"
-    p = load(folder / "evaluation.npz")["frames"]
     if not (out / "P.npy").exists():
         g, d = own(p, kw, tensor_c)
-        np.save(out / f"P_{side}.npy", d)
-        np.save(out / "P.npy", g.astype(np.float32))
+        atomically(np.save, out / f"P_{side}.npy", d)
+        atomically(np.save, out / "P.npy", g.astype(np.float32))
     dp = np.load(out / f"P_{side}.npy")
     for tag in wanted:
         if (out / f"P__{tag}.npy").exists():
             continue
-        e = load(folder / "pools" / f"{tag}.npz")["frames"]
+        e = load(require(folder / "pools" / f"{tag}.npz", "perturbations.py"))["frames"]
         g, de = own(e, kw, tensor_c)
-        np.save(out / f"{tag}_{side}.npy", de)
-        np.save(out / f"{tag}.npy", g.astype(np.float32))
+        atomically(np.save, out / f"{tag}_{side}.npy", de)
+        atomically(np.save, out / f"{tag}.npy", g.astype(np.float32))
         if tensor_c is not None:
             cross = kernel.gram(p, e, **kw, factors_x=dp, factors_y=de)
         else:
             cross = kernel.gram(p, e, **kw) / np.sqrt(np.outer(dp, de))
-        np.save(out / f"P__{tag}.npy", cross.astype(np.float32))
+        atomically(np.save, out / f"P__{tag}.npy", cross.astype(np.float32))
         print(name, tag, flush=True)
     if copies and not (out / "mode_collapse_copies.npy").exists():
-        table = load(folder / "pools" / "mode_collapse_copies.npz")["frames"]
+        table = load(require(folder / "pools" / "mode_collapse_copies.npz", "perturbations.py"))["frames"]
         frames = [f for row, f in enumerate(table) if row % COPIES < copies]
         g, d = own(frames, kw, tensor_c)
-        np.save(out / f"mode_collapse_copies_{side}.npy", d)
-        np.save(out / "mode_collapse_copies.npy", g.astype(np.float32))
+        atomically(np.save, out / f"mode_collapse_copies_{side}.npy", d)
+        atomically(np.save, out / "mode_collapse_copies.npy", g.astype(np.float32))
         print(name, "mode_collapse_copies", flush=True)
-
-
-def default_device():
-    """'cuda' if pysiglib is built with CUDA and torch sees a GPU, 'cpu' otherwise."""
-    try:
-        import pysiglib
-        import torch
-    except ImportError:
-        return "cpu"
-    return "cuda" if getattr(pysiglib, "BUILT_WITH_CUDA", False) and torch.cuda.is_available() else "cpu"
 
 
 def main():
@@ -138,7 +128,7 @@ def main():
     parser.add_argument("tags", nargs="*", help="pools (default: every pool, or the ablation's with --ablation)")
     parser.add_argument("--data", help="data folder (default: $BACKBONE_DATA)")
     parser.add_argument("--grams", type=Path, help="folder of the kernel matrices (default DIR/grams)")
-    parser.add_argument("--device", default=default_device(), choices=("cpu", "cuda"), help="(default: cuda if available)")
+    parser.add_argument("--device", default=kernel.default_device(), choices=("cpu", "cuda"), help="(default: cuda if available)")
     parser.add_argument("--ablation", action="store_true", help="the configurations of the hyperparameter table")
     args = parser.parse_args()
     folder = data_folder(args.data)

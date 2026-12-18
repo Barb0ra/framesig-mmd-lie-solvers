@@ -210,6 +210,9 @@ def main():
     results = Path(data) / "results" / "solvers"
     out = args.out or Path(data) / "figures"
     plt.rcParams.update(STYLE)
+    for name in ("curves.csv", "cells.csv"):
+        if not (results / name).exists():
+            raise SystemExit(f"{results / name} not found: run score.py first")
     curves, cells = pd.read_csv(results / "curves.csv"), pd.read_csv(results / "cells.csv")
     out.mkdir(parents=True, exist_ok=True)
     grid(curves, cells, "paired_mmd2", "MMD$^2$", out / "solver_mmd_paired.png")

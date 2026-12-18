@@ -1,7 +1,7 @@
 """Table solver-sc: the self-conditioning input of the previous step (as released) against the input at the current
 state, on the annealed and the trained field of the five solver models. ReQFlow's trained field is QFlow's.
 
-    python paper/solvers/sc_sets.py mmd [--data DIR] [--device cuda]
+    python paper/solvers/sc_sets.py mmd [--data DIR] [--device cpu|cuda]
     python paper/solvers/sc_sets.py table [--data DIR] [--out FOLDER]
 
 `mmd` writes sc_sets.csv and sc_null.csv to DIR/results/solvers from the sampled sets under DIR/solvers/fidelity (the
@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from backbone_signature_kernel import config, frames_from_rotations, gram, mmd2
+from backbone_signature_kernel import config, default_device, frames_from_rotations, gram, mmd2
 
 N, N_NULL, SEED = 50, 1000, 0
 STEPS = dict(ff2=50, ff1_ot=50, ff1_base=50, frameflow=100, reqflow=500)  # the released step counts
@@ -56,6 +56,10 @@ def null_quantiles(kpp, size_b):
 
 def compute(results, sets, reference, device):
     """Writes sc_sets.csv and sc_null.csv in the folder `results`."""
+    for path, command in ((reference, "paper/kernel_evaluation/fetch.py"),
+                          (Path(sets), "the commands of jobs.py --part sc")):
+        if not Path(path).exists():
+            raise SystemExit(f"{path} not found: run {command} first")
     kwargs = config.paper() | {"device": device}
     with np.load(reference) as r:
         reps = np.split(r["frames"], np.cumsum(r["lengths"])[:-1])
@@ -92,6 +96,8 @@ def compute(results, sets, reference, device):
 def table(results):
     """(the table, the caption's null band as lines) from sc_sets.csv and sc_null.csv; QFlow names ReQFlow's trained
     field."""
+    if not (Path(results) / "sc_sets.csv").exists():
+        raise SystemExit(f"{Path(results) / 'sc_sets.csv'} not found: run sc_sets.py mmd first")
     t = pd.read_csv(Path(results) / "sc_sets.csv")
     t.loc[(t["model"] == "ReQFlow") & (t["field"] == "trained"), "model"] = "QFlow"
     null = pd.read_csv(Path(results) / "sc_null.csv")
@@ -113,7 +119,8 @@ def main():
     parser.add_argument("stage", choices=("table", "mmd"))
     parser.add_argument("--data", help="data folder (default: $BACKBONE_DATA)")
     parser.add_argument("--out", type=Path, help="table: folder of the table (default DIR/figures)")
-    parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
+    parser.add_argument("--device", default=default_device(), choices=("cpu", "cuda"),
+                        help="(default: cuda if pysiglib is built with CUDA)")
     args = parser.parse_args()
     data = data_folder(args.data)
     results = data / "results" / "solvers"
